@@ -1,0 +1,44 @@
+---
+description: Estrategia de testing minimalista para Prode-FE-. Tests solo donde el valor supera el costo; sin objetivo de cobertura absoluta.
+alwaysApply: false
+---
+
+# Testing Strategy - Prode FE
+
+Objetivo: testear solo lo que puede romper silenciosamente y tiene lógica no trivial.
+No buscar cobertura absoluta. La ausencia de un test es aceptable si el código es trivial.
+
+## Stack
+
+- **Test runner**: Vitest
+- **DOM**: jsdom (configurado en `vite.config.ts`)
+- **React testing**: `@testing-library/react` + `@testing-library/user-event`
+- **Matchers adicionales**: `@testing-library/jest-dom`
+- **Setup global**: `src/test/setup.ts` → importa `@testing-library/jest-dom`
+
+## Qué testear (alto valor / bajo costo)
+
+| Capa | Qué testear | Técnica |
+|------|-------------|---------|
+| `shared/api/httpClient` | Interceptor Bearer: sin token → sin header; con token en `localStorage('token')` → `Authorization: Bearer <token>` | Unitario Vitest, spy sobre axios |
+| `shared/utils` | Funciones puras con lógica no trivial (parseo, formateo, validaciones) | Unitario Vitest |
+| Hooks de feature críticos | Lógica de auth: detección de token, estado autenticado/no autenticado | `renderHook` + mocking de servicio |
+| Servicios de feature con contrato de error | Mapeo de errores HTTP a mensaje fijo de UI/CA (ej. login inválido, fallo GET `/users/me`) | Unitario Vitest, mock de `httpClient` |
+
+## Qué NO testear
+
+- UI components (render, snapshot, estilos)
+- Pages (composición de pantalla)
+- Mocks y fixtures de datos
+- Providers / router wiring
+- Servicios que solo delegan a Axios sin lógica propia (sin transformación de respuesta ni mensajes de error)
+- Código trivial pass-through (getters, adapters simples)
+
+## Reglas
+
+- Sin target de cobertura numérica.
+- Tests colocados junto al módulo: `httpClient.test.ts` al lado de `httpClient.ts`.
+- Un test debe fallar cuando **cambia el comportamiento**, no cuando cambia el internals.
+- Si el setup del test requiere más líneas que la lógica a probar: no vale la pena.
+- No mockear todo: preferir la implementación real cuando es determinista y sin efectos.
+- Crear test cuando la capa entra en "Qué testear" y el módulo tiene lógica no trivial; no mantener un inventario de archivos en esta regla — el código (`*.test.ts` junto al módulo) es la fuente de verdad.

@@ -1,0 +1,39 @@
+---
+description: Desplegar el frontend Prode-FE- a S3 + CloudFront (build, sync, invalidacion) usando la skill fe-s3-cloudfront-deploy
+alwaysApply: false
+---
+
+# Deploy Frontend — S3 + CloudFront
+
+Usar cuando el usuario quiera publicar o actualizar el frontend en AWS.
+
+## Localizar Skill
+
+Buscar en este orden:
+
+1. `.cursor/skills/fe-s3-cloudfront-deploy/`
+2. `Prode-FE-/.cursor/skills/fe-s3-cloudfront-deploy/`
+
+Skill requerida: `fe-s3-cloudfront-deploy`.
+
+## Inicio obligatorio
+
+1. Leer `fe-s3-cloudfront-deploy/SKILL.md`.
+2. Si falta infraestructura o `infra/deploy.env`, leer `references/one-time-setup.md` y guiar setup unico antes del deploy.
+3. Leer `.cursor/rules/dev-role-fe.mdc` — respetar `npm run build` como validacion de cierre.
+
+## Input
+
+- Entorno objetivo (`dev`, `staging`, `prod`) si hay mas de uno configurado.
+- Confirmacion explicita del usuario antes de sync S3 e invalidacion CloudFront.
+
+## Flujo
+
+Seguir `fe-s3-cloudfront-deploy/SKILL.md`:
+
+1. Verificar prerrequisitos y `infra/deploy.env`.
+2. Opcional: validaciones de cierre (`lint`, `tsc`, `test`, `build`).
+3. Ejecutar `node .cursor/skills/fe-s3-cloudfront-deploy/scripts/deploy.mjs`.
+4. Reportar URL publica, bucket, distribution ID e invalidation ID.
+
+No crear ni modificar stacks CloudFormation salvo que el usuario lo pida explicitamente (eso es setup unico, no deploy).

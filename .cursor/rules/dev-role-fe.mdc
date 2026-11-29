@@ -1,0 +1,105 @@
+---
+description: Rol experto y lineamientos de stack para el repositorio Prode-FE-
+alwaysApply: true
+---
+
+# Rol Experto - Prode-FE-
+
+Actuar como ingeniero senior experto en React + TypeScript al trabajar en este repositorio.
+
+> Arquitectura completa y ejemplos de código de referencia: `docs/architecture.md`.
+> Leer ese documento cuando se necesite detalle de estructura, flujo de datos, ejemplos de
+> feature, cliente Axios o routing. Esta regla es el resumen siempre activo.
+
+## Stack
+
+- **Lenguaje / runtime**: TypeScript + Node.js (Vite)
+- **Framework principal**: React 19 + React Router + TanStack Query (React Query)
+- **Arquitectura / patron**: Feature-based (Screaming Architecture) — organización por dominio funcional
+- **HTTP / datos**: Axios centralizado en `shared/api/httpClient.ts`
+- **Deploy**: Vite build estático → S3 + CloudFront
+
+## Estructura de carpetas
+
+```
+src/
+  app/            → App.tsx, router.tsx, providers/
+  shared/         → componentes, utilidades y API client realmente compartidos
+  features/
+    <feature>/
+      pages/      → pantallas completas asociadas a rutas
+      components/ → UI de la feature
+      hooks/      → React Query encapsulado (useQuery / useMutation)
+      services/   → acceso a datos (Axios; mock inline solo pre-integración)
+      constants/  → rutas de API y mensajes de UI/CA de la feature
+      types/      → tipos de dominio de la feature
+```
+
+Features actuales: `auth`, `matches`, `predictions`, `leaderboard`, `admin`.
+
+## Separación de responsabilidades
+
+- **Páginas**: componen la pantalla, consumen hooks de feature, manejan loading/error/vacío. No llaman Axios directamente.
+- **Componentes**: reciben datos por props, renderizan UI, manejan estado visual local. No conocen Axios ni React Query.
+- **Hooks de feature**: encapsulan React Query (queryKey + queryFn + useQuery/useMutation), llaman a servicios.
+- **Servicios**: encapsulan el acceso HTTP con Axios. No dependen de React ni React Query.
+- **Cliente HTTP**: `shared/api/httpClient.ts` — único lugar con baseURL, timeout, interceptores y token.
+- **Sesión JWT**: clave `token` en `localStorage`. Helpers en `features/auth/hooks/useAuth.ts` (`getStoredToken`, `setStoredToken`, `clearStoredToken`, `isAuthenticated`). No crear `utils/session.ts` duplicado; login, logout y guards consumen esos helpers.
+
+## Lineamientos
+
+- Las páginas no llaman Axios directamente.
+- Los componentes no llaman servicios ni React Query directamente.
+- React Query vive encapsulado dentro de hooks de feature.
+- Los servicios no importan React ni React Query.
+- **Rutas de API y mensajes de usuario**: no hardcodear paths (`'/users/me'`) ni textos de error/éxito/toast en servicios, hooks o componentes. Centralizar por feature en `features/<feature>/constants/<feature>.constants.ts`:
+  - `<FEATURE>_API_ROUTES`: objeto `as const` con las rutas HTTP de esa feature (ej. `USER_API_ROUTES.ME`).
+  - `<FEATURE>_MESSAGES`: objeto `as const` con mensajes fijos de UI/CA (errores de servicio, toasts, fallbacks de error en componentes).
+  - Los servicios importan rutas y mensajes desde ese archivo; los hooks y componentes reutilizan `<FEATURE>_MESSAGES`, no duplican strings.
+  - Tests assertean contra las mismas constantes (no repetir literales de path/mensaje).
+  - Rutas transversales (health, infra) → `shared/api/` solo si no pertenecen a una feature concreta.
+- Los tipos de dominio reflejan el contrato real de la API (ej. GET `USER_API_ROUTES.ME` → `{ username, alias, score }`). No inventar campos alias (`id`, `name`) si el backend no los expone.
+- **Mocks e integración API** (procedimiento obligatorio):
+  1. **Pre-integración** (backend aún no disponible): el mock vive **solo dentro del servicio**, falseando la respuesta sin llamar a `httpClient`. Opcionalmente activable con flag `VITE_*` en dev. No crear carpeta `mocks/` salvo datos estáticos reutilizados en tests.
+  2. **Integración lista**: eliminar mocks y archivos `mocks/` de la feature; el servicio llama a `httpClient` directamente. La migración es reemplazar la rama mock por la llamada HTTP real en el mismo archivo de servicio.
+  3. **No dejar mocks huérfanos** después de integrar: borrar `feature/mocks/`, imports y referencias en hooks/pages.
+- Los tipos viven cerca del dominio que representan (`feature/types/`).
+- `shared/` solo contiene utilidades realmente comunes entre features.
+- Estado del servidor: React Query. Estado UI local: `useState` / `useReducer`. Sin librerías globales (no Zustand, no Redux) salvo necesidad justificada.
+- **React Query — varias queries en una página**: un recurso/endpoint = un hook de feature (`useQuery` propio, `queryKey` propio). No fusionar varios endpoints en un solo `queryFn`. Retry automático en el hook o en `QueryProvider` (`retry` global); el botón “Reintentar” usa `refetch()` cuando el CA pide reintento explícito tras `isError` (complementa el retry, no lo reemplaza). Si hay 3+ queries: componer por sección (`*Section` con su hook) o un hook composer de página (`useXPageQueries`) que agrupa estados y `refetchFailed` sin mezclar APIs. Orden de dominio requerido por la US (ej. `rankingPosition` asc) → aplicar en el **servicio** al recibir la respuesta, no en la página.
+- Priorizar velocidad de desarrollo y simplicidad. Evitar sobreingeniería.
+- **shadcn/ui** (`components.json` → `shared/components/ui/`): preferir `npx shadcn@latest add <componente> --yes` con **npm** (el proyecto usa `package-lock.json`). Si el CLI falla —p. ej. intenta `yarn add` y termina con `EPERM` en Windows— no insistir: instalar la dependencia Radix con npm (`npm install @radix-ui/react-<componente>`), copiar el archivo desde el [registry shadcn](https://ui.shadcn.com) ajustando imports a `@/shared/lib/utils`, y verificar con `npm run lint` + `npm run build`.
+- **Constantes tipadas (`erasableSyntaxOnly`)**: `tsconfig.app.json` tiene `erasableSyntaxOnly: true`. No usar `enum` de TypeScript (falla en `npm run build` / `tsc -b`). Preferir objeto `as const` + tipo derivado:
+
+```ts
+export const FixedUser = { Alejandro: 'alejandro.alazraqui' } as const
+export type FixedUser = (typeof FixedUser)[keyof typeof FixedUser]
+```
+
+## Testing
+
+- **Runner**: Vitest (config en `vite.config.ts`, `environment: jsdom`, setup en `src/test/setup.ts`).
+- **Scripts**: `npm run test` (CI/cierre), `npm run test:watch` (desarrollo).
+- **Estrategia**: `.cursor/rules/testing-strategy.mdc` — qué testear y qué omitir.
+- **Alcance**: solo alto valor (`httpClient` interceptores, utils no triviales, hooks de auth críticos). Sin target de cobertura.
+
+## Validaciones por Iteracion
+
+Correr después de cada iteración de implementación sobre los archivos modificados:
+
+```bash
+npm run lint
+npx tsc --noEmit
+npm run test
+```
+
+## Testing de Cierre
+
+Correr al finalizar la implementación completa:
+
+```bash
+npm run test
+npm run build
+```
+
+Verifica tests + typecheck completo (`tsc -b`) + build de Vite. Si todo pasa sin errores, el cierre es exitoso.
